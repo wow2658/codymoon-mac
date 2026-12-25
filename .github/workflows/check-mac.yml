@@ -1,0 +1,62 @@
+name: Check public Mac build instructions
+
+on:
+  push:
+    branches: [qa/mac-source-launch]
+
+permissions:
+  contents: read
+
+jobs:
+  intel-mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Read the command from the public site
+        run: |
+          page="https://wow2658.github.io/codymoon-mac/"
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 10 "$page" -o "$RUNNER_TEMP/codymoon-page.html"
+          node <<'JS'
+          const { readFileSync, writeFileSync } = require("node:fs");
+          const { join } = require("node:path");
+          const { runInNewContext } = require("node:vm");
+          const assert = require("node:assert/strict");
+          const temporary = process.env.RUNNER_TEMP;
+          const page = readFileSync(join(temporary, "codymoon-page.html"), "utf8");
+          const script = page.split("<script>")[1].split("</script>")[0];
+          const fields = {
+            command: {},
+            status: {},
+            copy: { addEventListener() {} },
+          };
+          runInNewContext(script, {
+            URL,
+            location: new URL("https://wow2658.github.io/codymoon-mac/"),
+            document: { getElementById: (id) => fields[id] },
+          });
+          const command = fields.command.value;
+          assert.match(command, /https:\/\/wow2658\.github\.io\/codymoon-mac\/CodyMoon-Mac-S1-LocalBuild\.zip/);
+          writeFileSync(join(temporary, "codymoon-public-build.sh"), command);
+          JS
+
+      - name: Build and launch in a clean home
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/codymoon-home"
+          mkdir -p "$HOME"
+          /bin/bash "$RUNNER_TEMP/codymoon-public-build.sh"
+          apps=("$HOME"/CodyMoonLocalBuild/build.*/CodyMoon.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          binary="$app/Contents/MacOS/Moonlight"
+          codesign --verify --deep --strict "$app"
+          lipo "$binary" -verify_arch x86_64
+          for attempt in {1..12}; do
+            if pgrep -f "$binary" >/dev/null; then
+              echo "CodyMoon built and running from the published instructions"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "LaunchServices returned but the CodyMoon process did not stay open" >&2
+          exit 1
