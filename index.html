@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>코디문 · Intel Mac에서 빌드</title>
+<style>
+  :root { color-scheme: light dark; --blue: #2345b3; --text: #162039; --bg: #eff3fb; --card: #fff; --line: #c9d3e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, "Apple SD Gothic Neo", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px; }
+  header { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+  .mark { width: 11px; height: 11px; border-radius: 50%; background: #e6a42a; }
+  section { margin-top: 18px; padding: 24px; border: 1px solid var(--line); background: var(--card); border-radius: 16px; }
+  h1 { margin: 12px 0 4px; font-size: clamp(27px, 5vw, 42px); line-height: 1.18; letter-spacing: -.045em; }
+  h2 { margin: 0 0 8px; font-size: 20px; }
+  p { margin: 8px 0; }
+  button { font: inherit; font-weight: 650; color: #fff; background: var(--blue); padding: 10px 16px; border: 0; border-radius: 8px; cursor: pointer; }
+  a { color: var(--blue); }
+  .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  details { margin-top: 14px; }
+  textarea { display: block; width: 100%; min-height: 12em; margin-top: 10px; resize: vertical; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.5 ui-monospace, monospace; }
+  .small { font-size: .88rem; }
+  @media (prefers-color-scheme: dark) {
+    :root { --blue: #a7bbff; --text: #eef1ff; --bg: #121928; --card: #1b2640; --line: #43567d; }
+    button { color: #121928; }
+  }
+</style>
+<main>
+  <header><span class="mark" aria-hidden="true"></span> CodyMoon</header>
+  <section>
+    <p class="small">S1 · Intel Mac</p>
+    <h1>내 Mac에서 코디문 빌드</h1>
+    <p>아래 명령을 복사한 다음, <strong>터미널</strong>에 붙여넣고 Return을 누르세요. 빌드가 끝나면 코디문 창이 열려요.</p>
+    <div class="actions">
+      <button type="button" id="copy">빌드 명령 복사</button>
+      <a href="CodyMoon-Mac-S1-LocalBuild.zip" download>빌드용 ZIP 받기</a>
+    </div>
+    <p id="status" class="small" role="status"></p>
+    <details id="preview">
+      <summary>복사할 명령 보기</summary>
+      <textarea id="command" aria-label="터미널 빌드 명령" readonly spellcheck="false" wrap="off"></textarea>
+    </details>
+  </section>
+  <section>
+    <h2>실행 조건</h2>
+    <p>이 체험판은 개발 도구가 설치된 Intel Mac에서 사용할 수 있어요. 첫 빌드는 소스와 Qt를 내려받아 컴파일하므로 시간이 걸려요. 다음 빌드는 같은 계정에 남아 있는 Qt를 다시 사용해요.</p>
+    <p>공용 Mac에서는 개발이 허용된 환경에서 실행하세요. 집 PC를 등록했다면 사용 후 집 PC에서 이 Mac의 등록을 해제하세요.</p>
+  </section>
+</main>
+<script>
+  const kit = "CodyMoon-Mac-S1-LocalBuild.zip";
+  const checksum = "bf42e4d75e869d165a275d0bf8898effe827f8eb6134c310a5474e3cbea18a11";
+  const fromWebsite = location.protocol === "https:";
+  const quoted = (value) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+  const download = fromWebsite
+    ? '  curl --fail --silent --show-error --location --retry 2 --proto \'=https\' --proto-redir \'=https\' -o "$bundle" ' + quoted(new URL(kit, location.href).href)
+    : '  cp "$HOME/Downloads/' + kit + '" "$bundle"';
+  const command = [
+    "/bin/bash <<'CODYMOON_BUILD'",
+    "  set -euo pipefail",
+    '  if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "x86_64" ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then',
+    "    echo '이 빌드 키트는 Intel Mac용이에요.' >&2",
+    "    exit 1",
+    "  fi",
+    "  if ! xcode-select -p >/dev/null 2>&1 || ! xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1; then",
+    "    echo '이미 Xcode 또는 Command Line Tools가 설치된 Mac에서 빌드할 수 있어요.' >&2",
+    "    exit 1",
+    "  fi",
+    '  work="$(mktemp -d "${TMPDIR:-/tmp}/codymoon-build.XXXXXX")"',
+    '  bundle="$work/' + kit + '"',
+    "  echo '코디문 소스와 빌드 파일을 준비해요.'",
+    download,
+    '  actual="$(shasum -a 256 "$bundle")"',
+    '  if [ "${actual%% *}" != ' + quoted(checksum) + ' ]; then',
+    "    echo '빌드 파일의 해시가 달라서 중단했어요. 최신 페이지에서 다시 받아 주세요.' >&2",
+    "    exit 1",
+    "  fi",
+    '  ditto -x -k "$bundle" "$work/source-kit"',
+    '  CODYMOON_OPEN_LOCAL_APP=1 /bin/bash "$work/source-kit/CodyMoon-Mac-S1/build.sh"',
+    "CODYMOON_BUILD",
+    ""
+  ].join("\n");
+
+  const field = document.getElementById("command");
+  const status = document.getElementById("status");
+  field.value = command;
+  if (!fromWebsite) {
+    status.textContent = "로컬 미리보기에서는 먼저 ZIP을 다운로드 폴더에 저장해 주세요.";
+  }
+  document.getElementById("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      status.textContent = fromWebsite ? "복사했어요. 터미널에 붙여넣어 주세요."
+        : "복사했어요. ZIP을 다운로드 폴더에 저장한 뒤 실행해 주세요.";
+    } catch {
+      document.getElementById("preview").open = true;
+      field.focus();
+      field.select();
+      status.textContent = "선택된 명령을 복사해 주세요.";
+    }
+  });
+</script>
