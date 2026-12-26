@@ -27,3 +27,14 @@ jobs:
         if: ${{ !cancelled() && hashFiles('mac-setup/test-settings.sh') != '' }}
         working-directory: mac-setup
         run: /bin/bash test-settings.sh
+      - name: Confirm per-user installation and input mode
+        if: ${{ !cancelled() }}
+        working-directory: mac-setup
+        run: |
+          set -eu -o pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e "$HOME/Library/Input Methods/Gureum.app"
+          /bin/bash mac-setup.sh gureum
+          /bin/bash mac-setup.sh status | grep '구름 두벌식  추가됨'
+          /bin/bash mac-setup.sh restore
+          /bin/bash mac-setup.sh status | grep '구름 두벌식  미사용'
