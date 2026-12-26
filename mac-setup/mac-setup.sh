@@ -280,9 +280,11 @@ int main(int argc, const char *argv[]) {
             id prev = inputSource(Gureum);
             ok = usable(prev) || [fm fileExistsAtPath:snapshot(Gureum)] ||
                 save(Gureum,@{@"added":@YES,@"parent":@(enabled(parentOf(prev)))});
-        } else if ([action isEqual:@"restore"]) {
+        } else if ([action isEqual:@"restore-input"]) {
             ok = YES;
             for (NSString *sid in @[Gureum,AppleKorean]) if (!changeInput(sid,YES)) ok=NO;
+        } else if ([action isEqual:@"restore"]) {
+            ok = YES;
             for (NSString *key in @[Keys,Scroll,Lang]) if (!changePref(key,YES,NO)) ok=NO;
         } else if ([action isEqual:@"language"]) ok=changePref(Lang,NO,NO);
         else if ([action isEqual:@"scroll"]) ok=changePref(Scroll,NO,NO);
@@ -397,15 +399,27 @@ reload=0
 for mode in "$@"; do
   case "$mode" in
     status) "$tool" status; exit $? ;;
+    restore)
+      "$tool" restore-input || failed=1
+      # Let Text Input Services finish updating preferred languages and shortcuts.
+      sleep 2
+      ;;
     gureum)
       "$tool" remember-gureum || exit 1
       prepare_gureum || exit 1
       "$tool" register "$GUREUM_APP" || exit 1
+      sleep 1
       ;;
   esac
   if "$tool" "$mode"; then
     case "$mode" in
-      korean|gureum) "$tool" check-input "$mode" || failed=1 ;;
+      korean|gureum)
+        sleep 1
+        if ! "$tool" check-input "$mode" 2>/dev/null; then
+          "$tool" "$mode" || failed=1
+          sleep 1
+          "$tool" check-input "$mode" || failed=1
+        fi ;;
       keys-default|keys-swap|restore|scroll) reload=1 ;;
     esac
   else

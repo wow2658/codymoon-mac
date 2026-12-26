@@ -43,3 +43,21 @@ jobs:
         run: |
           defaults read com.apple.HIToolbox AppleEnabledInputSources || true
           defaults read com.apple.HIToolbox AppleSelectedInputSources || true
+          /bin/bash mac-setup/mac-setup.sh status
+          cat > "$RUNNER_TEMP/input.m" <<'OBJC'
+          #import <Foundation/Foundation.h>
+          #import <Carbon/Carbon.h>
+          int main(void) {
+            @autoreleasepool {
+              for (id obj in (__bridge NSArray *)TISCreateInputSourceList(NULL,true)) {
+                TISInputSourceRef s=(__bridge TISInputSourceRef)obj;
+                #define Prop(x) ((__bridge id)TISGetInputSourceProperty(s,kTISProperty##x))
+                NSString *b=Prop(BundleID);
+                if ([b containsString:@"Gureum"] || [b containsString:@"Korean"])
+                  NSLog(@"%@ %@ mode=%@ enabled=%@ can=%@", Prop(InputSourceType),Prop(InputSourceID),Prop(InputModeID),Prop(InputSourceIsEnabled),Prop(InputSourceIsEnableCapable));
+              }
+            }
+          }
+          OBJC
+          xcrun clang -framework Carbon -framework Foundation -o "$RUNNER_TEMP/input" "$RUNNER_TEMP/input.m"
+          "$RUNNER_TEMP/input"
