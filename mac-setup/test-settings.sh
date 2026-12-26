@@ -12,6 +12,10 @@ dump() {
 test ! -e "$HOME/Library/Application Support/CodyMoon Mac Setup"
 dump > "$RUNNER_TEMP/before.txt"
 tool status
+tool language
+tool restore
+echo "Language-only restore"
+defaults read -g AppleLanguages
 tool language scroll korean keys-swap
 tool status | tee "$RUNNER_TEMP/swapped"
 grep -q "메뉴 언어  ko" "$RUNNER_TEMP/swapped"
@@ -25,7 +29,9 @@ tool status | tee "$RUNNER_TEMP/default"
 grep -q "이전 입력 소스  ⌃ Space" "$RUNNER_TEMP/default"
 grep -q "Spotlight  ⌘ Space" "$RUNNER_TEMP/default"
 tool restore
+echo "After restore"
 defaults read -g AppleLanguages
+defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys | grep -A9 '"60"' || true
 defaults read com.apple.HIToolbox AppleEnabledInputSources || true
 dump > "$RUNNER_TEMP/restored.txt"
 diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/restored.txt"

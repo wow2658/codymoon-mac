@@ -55,6 +55,19 @@ static BOOL managed(NSString *key) {
 }
 static BOOL writeSetting(NSString *key, id obj) {
     if (managed(key)) return error(@"관리자가 고정한 설정이라 바꿀 수 없어요.");
+    if ([key isEqual:Lang] && [obj isKindOfClass:NSArray.class] && [obj count]) {
+        // Commit the global list from a separate, short-lived preferences process.
+        NSMutableArray *args = [@[@"write",@"-g",Lang,@"-array"] mutableCopy];
+        for (id language in obj) {
+            if (![language isKindOfClass:NSString.class] || [language hasPrefix:@"-"]) return NO;
+            [args addObject:language];
+        }
+        NSTask *writer = [NSTask launchedTaskWithLaunchPath:@"/usr/bin/defaults" arguments:args];
+        [writer waitUntilExit];
+        if (writer.terminationStatus) return error(@"메뉴 언어를 저장하지 못했어요.");
+        CFPreferencesSynchronize(domain(key),kCFPreferencesCurrentUser,kCFPreferencesAnyHost);
+        return [obj isEqual:readSetting(key)] || error(@"메뉴 언어를 확인할 수 없어요.");
+    }
     CFPreferencesSetValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)obj,
                           domain(key), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     if (!CFPreferencesSynchronize(domain(key), kCFPreferencesCurrentUser, kCFPreferencesAnyHost))
@@ -184,6 +197,7 @@ static BOOL enabled(id input) {
     return [property((__bridge TISInputSourceRef)input,kTISPropertyInputSourceIsEnabled) boolValue];
 }
 static id parentOf(id mode) {
+    if (!mode) return nil;
     NSString *bundle = property((__bridge TISInputSourceRef)mode,kTISPropertyBundleID);
     if (!bundle) return nil;
     NSArray *all = CFBridgingRelease(TISCreateInputSourceList(NULL,true));
@@ -229,8 +243,11 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
         if ([selected isEqual:src]) return error(@"지금 사용하는 입력기예요. 영어로 전환한 뒤 복원 명령을 다시 실행하세요.");
     } else {
         if (!saved && !save(identifier,@{@"added":@YES,@"parent":@(hadParent)})) return NO;
-        if (parent && !enabled(parent) && TISEnableInputSource((__bridge TISInputSourceRef)parent) != noErr)
-            return error(@"기본 입력기를 켜지 못했어요. 시스템 설정 → 키보드에서 확인하세요.");
+        if (parent && !enabled(parent)) {
+            OSStatus result = TISEnableInputSource((__bridge TISInputSourceRef)parent);
+            if (result != noErr) return error(@"입력기를 켜지 못했어요. 시스템 설정 → 키보드에서 확인하세요.");
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.6]];
+        }
     }
     TISInputSourceRef ref = (__bridge TISInputSourceRef)src;
     OSStatus status = undo ? (enabled(src) ? TISDisableInputSource(ref) : noErr) : (enabled(src) ? noErr : TISEnableInputSource(ref));
@@ -241,7 +258,7 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
     }
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.45]];
     CFPreferencesAppSynchronize(CFSTR("com.apple.HIToolbox"));
-    say([label stringByAppendingString:undo ? @" · 추가했던 자판을 해제했어요." : @" · 입력 소스에 추가했어요."]);
+    say([label stringByAppendingString:undo ? @" · 자판 해제를 요청했어요." : @" · 입력 소스 추가를 요청했어요."]);
     return !undo || forget(identifier);
 }
 static NSString *inputState(NSString *sid) {
