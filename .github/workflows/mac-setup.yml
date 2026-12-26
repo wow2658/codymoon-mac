@@ -38,3 +38,8 @@ jobs:
           /bin/bash mac-setup.sh status | grep '구름 두벌식  추가됨'
           /bin/bash mac-setup.sh restore
           /bin/bash mac-setup.sh status | grep '구름 두벌식  미사용'
+      - name: Check registered modes on the disposable runner
+        if: ${{ failure() }}
+        run: |
+          defaults read com.apple.HIToolbox AppleEnabledInputSources || true
+          defaults read com.apple.HIToolbox AppleSelectedInputSources || true

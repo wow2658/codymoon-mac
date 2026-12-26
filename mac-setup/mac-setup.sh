@@ -183,6 +183,31 @@ static id inputSource(NSString *identifier) {
 static BOOL enabled(id input) {
     return [property((__bridge TISInputSourceRef)input,kTISPropertyInputSourceIsEnabled) boolValue];
 }
+static id parentOf(id mode) {
+    NSString *bundle = property((__bridge TISInputSourceRef)mode,kTISPropertyBundleID);
+    if (!bundle) return nil;
+    NSArray *all = CFBridgingRelease(TISCreateInputSourceList(NULL,true));
+    for (id obj in all) {
+        TISInputSourceRef s = (__bridge TISInputSourceRef)obj;
+        if ([property(s,kTISPropertyBundleID) isEqual:bundle] &&
+            [property(s,kTISPropertyInputSourceType) isEqual:(__bridge NSString *)kTISTypeKeyboardInputMethodModeEnabled]) return obj;
+    }
+    return nil;
+}
+static BOOL usable(id obj) {
+    id parent = parentOf(obj);
+    return enabled(obj) && (!parent || enabled(parent));
+}
+static BOOL otherActiveModes(id mode) {
+    NSString *bundle = property((__bridge TISInputSourceRef)mode,kTISPropertyBundleID);
+    NSArray *active = CFBridgingRelease(TISCreateInputSourceList(NULL,false));
+    for (id obj in active) {
+        TISInputSourceRef s = (__bridge TISInputSourceRef)obj;
+        if (![property(s,kTISPropertyBundleID) isEqual:bundle] || !property(s,kTISPropertyInputModeID)) continue;
+        if (![property(s,kTISPropertyInputSourceID) isEqual:property((__bridge TISInputSourceRef)mode,kTISPropertyInputSourceID)]) return YES;
+    }
+    return NO;
+}
 static BOOL changeInput(NSString *identifier, BOOL undo) {
     BOOL apple = [identifier isEqual:AppleKorean];
     NSString *label = apple ? @"기본 두벌식" : @"구름 두벌식";
@@ -190,7 +215,9 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
     if (undo && !saved) return YES;
     id src = inputSource(identifier);
     if (!src) return error([label stringByAppendingString:@" · 목록에 없어요. 다시 로그인한 뒤 시스템 설정 → 키보드 → 텍스트 입력 → 편집에서 확인하세요."]);
-    if (undo == !enabled(src)) {
+    id parent = parentOf(src);
+    BOOL hadParent = saved ? [[NSDictionary dictionaryWithContentsOfFile:snapshot(identifier)][@"parent"] boolValue] : enabled(parent);
+    if ((!undo && usable(src)) || (undo && !usable(src) && (hadParent || !enabled(parent)))) {
         say([label stringByAppendingString:undo ? @" · 이미 꺼져 있어요." : @" · 이미 추가돼 있어요."]);
         return !undo || forget(identifier);
     }
@@ -199,11 +226,16 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
     if (undo) {
         id selected = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
         if ([selected isEqual:src]) return error(@"지금 사용하는 입력기예요. 영어로 전환한 뒤 복원 명령을 다시 실행하세요.");
-    } else if (!save(identifier,@{@"added":@YES})) return NO;
+    } else {
+        if (!saved && !save(identifier,@{@"added":@YES,@"parent":@(hadParent)})) return NO;
+        if (parent && !enabled(parent) && TISEnableInputSource((__bridge TISInputSourceRef)parent) != noErr)
+            return error(@"기본 입력기를 켜지 못했어요. 시스템 설정 → 키보드에서 확인하세요.");
+    }
     TISInputSourceRef ref = (__bridge TISInputSourceRef)src;
-    OSStatus status = undo ? TISDisableInputSource(ref) : TISEnableInputSource(ref);
+    OSStatus status = undo ? (enabled(src) ? TISDisableInputSource(ref) : noErr) : TISEnableInputSource(ref);
+    if (undo && status == noErr && parent && !hadParent && enabled(parent) && !otherActiveModes(src))
+        status = TISDisableInputSource((__bridge TISInputSourceRef)parent);
     if (status != noErr) {
-        if (!undo && !saved && !enabled(src)) forget(identifier);
         return error([NSString stringWithFormat:@"%@ · 변경하지 못했어요 (%d). 시스템 설정 → 키보드 → 텍스트 입력 → 편집에서 확인하세요.",label,(int)status]);
     }
     say([label stringByAppendingString:undo ? @" · 추가했던 자판을 해제했어요." : @" · 입력 소스에 추가했어요."]);
@@ -211,7 +243,7 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
 }
 static NSString *inputState(NSString *sid) {
     id obj = inputSource(sid);
-    return obj ? (enabled(obj) ? @"추가됨" : @"미사용") : @"목록에 없음";
+    return obj ? (usable(obj) ? @"추가됨" : @"미사용") : @"목록에 없음";
 }
 static void showStatus(void) {
     NSDictionary *all = readSetting(Keys);
@@ -234,7 +266,7 @@ int main(int argc, const char *argv[]) {
             return 0; // The next invocation verifies the actual registered input mode.
         }
         if ([action isEqual:@"check-input"] && argc == 3) {
-            BOOL ok = enabled(inputSource([@(argv[2]) isEqual:@"korean"] ? AppleKorean : Gureum));
+            BOOL ok = usable(inputSource([@(argv[2]) isEqual:@"korean"] ? AppleKorean : Gureum));
             if (!ok) error(@"입력 소스가 아직 활성화되지 않았어요. 다시 로그인하고 키보드 설정을 확인하세요.");
             return ok ? 0 : 1;
         }
@@ -244,7 +276,11 @@ int main(int argc, const char *argv[]) {
         int lock = open([[folder stringByAppendingPathComponent:@"settings.lock"] fileSystemRepresentation],O_RDWR|O_CREAT|O_NOFOLLOW,0600);
         if (lock < 0 || flock(lock, LOCK_EX|LOCK_NB)) { error(@"설정 기록을 사용할 수 없어요. 다른 설정 명령이 끝난 뒤 다시 시도하세요."); return 1; }
         BOOL ok = NO;
-        if ([action isEqual:@"restore"]) {
+        if ([action isEqual:@"remember-gureum"]) {
+            id prev = inputSource(Gureum);
+            ok = usable(prev) || [fm fileExistsAtPath:snapshot(Gureum)] ||
+                save(Gureum,@{@"added":@YES,@"parent":@(enabled(parentOf(prev)))});
+        } else if ([action isEqual:@"restore"]) {
             ok = YES;
             for (NSString *sid in @[Gureum,AppleKorean]) if (!changeInput(sid,YES)) ok=NO;
             for (NSString *key in @[Keys,Scroll,Lang]) if (!changePref(key,YES,NO)) ok=NO;
@@ -362,6 +398,7 @@ for mode in "$@"; do
   case "$mode" in
     status) "$tool" status; exit $? ;;
     gureum)
+      "$tool" remember-gureum || exit 1
       prepare_gureum || exit 1
       "$tool" register "$GUREUM_APP" || exit 1
       ;;
