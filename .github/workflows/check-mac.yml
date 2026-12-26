@@ -3,6 +3,11 @@ name: Check public Mac build instructions
 on:
   push:
     branches: [qa/mac-source-launch]
+    paths:
+      - 'index.html'
+      - '*.zip'
+      - '.github/workflows/check-mac.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

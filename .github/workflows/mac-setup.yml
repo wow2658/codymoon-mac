@@ -1,0 +1,29 @@
+name: Check Mac setup on a disposable Intel Mac
+on:
+  push:
+    branches: [qa/mac-source-launch]
+    paths: ['mac-setup/**', '.github/workflows/mac-setup.yml']
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Gureum release without installing
+        working-directory: mac-setup
+        shell: /bin/bash {0}
+        run: |
+          set -eu -o pipefail
+          sw_vers
+          uname -m
+          workspace="$(mktemp -d)"
+          source gureum.inc.sh
+          prepare_gureum check-only
+      - name: Check changes and restore preferences
+        if: ${{ !cancelled() && hashFiles('mac-setup/test-settings.sh') != '' }}
+        working-directory: mac-setup
+        run: /bin/bash test-settings.sh
