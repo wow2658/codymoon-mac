@@ -214,6 +214,7 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
     BOOL saved = [fm fileExistsAtPath:snapshot(identifier)];
     if (undo && !saved) return YES;
     id src = inputSource(identifier);
+    if (!src && undo) return forget(identifier);
     if (!src) return error([label stringByAppendingString:@" · 목록에 없어요. 다시 로그인한 뒤 시스템 설정 → 키보드 → 텍스트 입력 → 편집에서 확인하세요."]);
     id parent = parentOf(src);
     BOOL hadParent = saved ? [[NSDictionary dictionaryWithContentsOfFile:snapshot(identifier)][@"parent"] boolValue] : enabled(parent);
@@ -232,12 +233,14 @@ static BOOL changeInput(NSString *identifier, BOOL undo) {
             return error(@"기본 입력기를 켜지 못했어요. 시스템 설정 → 키보드에서 확인하세요.");
     }
     TISInputSourceRef ref = (__bridge TISInputSourceRef)src;
-    OSStatus status = undo ? (enabled(src) ? TISDisableInputSource(ref) : noErr) : TISEnableInputSource(ref);
+    OSStatus status = undo ? (enabled(src) ? TISDisableInputSource(ref) : noErr) : (enabled(src) ? noErr : TISEnableInputSource(ref));
     if (undo && status == noErr && parent && !hadParent && enabled(parent) && !otherActiveModes(src))
         status = TISDisableInputSource((__bridge TISInputSourceRef)parent);
     if (status != noErr) {
         return error([NSString stringWithFormat:@"%@ · 변경하지 못했어요 (%d). 시스템 설정 → 키보드 → 텍스트 입력 → 편집에서 확인하세요.",label,(int)status]);
     }
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.45]];
+    CFPreferencesAppSynchronize(CFSTR("com.apple.HIToolbox"));
     say([label stringByAppendingString:undo ? @" · 추가했던 자판을 해제했어요." : @" · 입력 소스에 추가했어요."]);
     return !undo || forget(identifier);
 }
@@ -426,10 +429,7 @@ for mode in "$@"; do
     failed=1
   fi
 done
-refresh='/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings'
-if [[ $reload == 1 && -x "$refresh" ]]; then
-  "$refresh" -u >/dev/null 2>&1 || echo "바뀐 설정은 다음 로그인 때 확인하세요."
-fi
+if [[ $reload == 1 ]]; then sleep 1; fi
 echo "현재 계정에 저장된 값"
 "$tool" status || failed=1
 if [[ "$1" == restore ]]; then

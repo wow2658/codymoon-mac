@@ -25,6 +25,8 @@ tool status | tee "$RUNNER_TEMP/default"
 grep -q "이전 입력 소스  ⌃ Space" "$RUNNER_TEMP/default"
 grep -q "Spotlight  ⌘ Space" "$RUNNER_TEMP/default"
 tool restore
+defaults read -g AppleLanguages
+defaults read com.apple.HIToolbox AppleEnabledInputSources || true
 dump > "$RUNNER_TEMP/restored.txt"
 diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/restored.txt"
 echo 'PASS initial settings, repeated run, both shortcuts and restore'
