@@ -425,15 +425,31 @@ for mode in "$@"; do
       sleep 2
       ;;
     gureum)
-      "$tool" remember-gureum || exit 1
       prepare_gureum || exit 1
+      "$tool" remember-gureum || exit 1
       "$tool" register "$GUREUM_APP" || exit 1
       sleep 1
+      # A newly registered input method may require confirmation by the user.
+      # Never repeatedly request activation or assume the child mode is usable.
+      "$tool" gureum || echo "입력 소스 목록을 다시 확인해요."
+      for tick in 1 2 3 4 5; do
+        sleep 1
+        if "$tool" check-input gureum 2>/dev/null; then
+          "$tool" status
+          exit $?
+        fi
+      done
+      "$tool" status
+      echo "구름 앱 설치 확인 완료 · 두벌식은 직접 추가해야 해요."
+      echo "시스템 설정 → 키보드 → 텍스트 입력 → 편집 → ＋ → 한국어에서 파란 구름 아이콘의 두벌식을 선택하세요."
+      echo "목록에 없으면 작업을 저장한 뒤 로그아웃하고 다시 로그인하세요. 관리 정책으로 차단된 경우에는 기본 두벌식을 사용하세요."
+      /usr/bin/open 'x-apple.systempreferences:com.apple.Keyboard-Settings.extension' || echo "시스템 설정에서 키보드를 여세요."
+      exit 3
       ;;
   esac
   if "$tool" "$mode"; then
     case "$mode" in
-      korean|gureum)
+      korean)
         sleep 1
         if ! "$tool" check-input "$mode" 2>/dev/null; then
           "$tool" "$mode" || failed=1

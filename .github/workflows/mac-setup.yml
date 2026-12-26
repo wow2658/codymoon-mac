@@ -27,17 +27,40 @@ jobs:
         if: ${{ !cancelled() && hashFiles('mac-setup/test-settings.sh') != '' }}
         working-directory: mac-setup
         run: /bin/bash test-settings.sh
-      - name: Confirm per-user installation and input mode
+      - name: Confirm per-user installation, activation or manual prompt, and restore
         if: ${{ !cancelled() }}
         working-directory: mac-setup
         run: |
           set -eu -o pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test ! -e "$HOME/Library/Input Methods/Gureum.app"
-          /bin/bash mac-setup.sh gureum
-          /bin/bash mac-setup.sh status | grep '구름 두벌식  추가됨'
+          /bin/bash mac-setup.sh language scroll korean keys-swap
+          check_gureum() {
+            result=0
+            /bin/bash mac-setup.sh gureum > "$RUNNER_TEMP/gureum.txt" || result=$?
+            cat "$RUNNER_TEMP/gureum.txt"
+            test -d "$HOME/Library/Input Methods/Gureum.app"
+            /bin/bash mac-setup.sh status > "$RUNNER_TEMP/input.txt"
+            grep '기본 두벌식  추가됨' "$RUNNER_TEMP/input.txt"
+            grep '이전 입력 소스  ⌘ Space' "$RUNNER_TEMP/input.txt"
+            case "$result" in
+              0) grep '구름 두벌식  추가됨' "$RUNNER_TEMP/input.txt"
+                 echo 'PASS Gureum active' ;;
+              3) grep '두벌식은 직접 추가' "$RUNNER_TEMP/gureum.txt"
+                 grep '구름 두벌식  미사용' "$RUNNER_TEMP/input.txt"
+                 echo 'PASS Gureum installed, manual activation required' ;;
+              *) exit 1 ;;
+            esac
+          }
+          check_gureum
+          first=$(stat -f %i "$HOME/Library/Input Methods/Gureum.app")
+          check_gureum
+          test "$(stat -f %i "$HOME/Library/Input Methods/Gureum.app")" = "$first"
           /bin/bash mac-setup.sh restore
-          /bin/bash mac-setup.sh status | grep '구름 두벌식  미사용'
+          /bin/bash mac-setup.sh status > "$RUNNER_TEMP/after.txt"
+          grep '구름 두벌식  미사용' "$RUNNER_TEMP/after.txt"
+          grep '기본 두벌식  미사용' "$RUNNER_TEMP/after.txt"
+          echo 'PASS existing app preserved, input modes off'
       - name: Check registered modes on the disposable runner
         if: ${{ failure() }}
         run: |
